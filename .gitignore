@@ -1,0 +1,4 @@
+*.bak*
+/dist/
+/forkbox
+.agents/notes/
