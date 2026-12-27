@@ -28,11 +28,11 @@ func (m NetMode) Valid() bool {
 
 // Spec defines the immutable creation parameters of an ephemeral workspace fork.
 type Spec struct {
-	ID          string        `json:"id"`
-	SourceDir   string        `json:"source_dir"`
-	Net         NetMode       `json:"net"`
-	MaskSecrets bool          `json:"mask_secrets"`
-	TTL         time.Duration `json:"ttl"`
+	ID            string        `json:"id"`
+	SourceDir     string        `json:"source_dir"`
+	Net           NetMode       `json:"net"`
+	MaskSensitive bool          `json:"mask_secrets"`
+	TTL           time.Duration `json:"ttl"`
 }
 
 // Validate enforces safety redlines on sandbox creation requests.

@@ -7,11 +7,11 @@ import (
 
 func TestSpecValidate(t *testing.T) {
 	ok := Spec{
-		ID:          "sb-001",
-		SourceDir:   "/tmp/demo-repo",
-		Net:         NetLoopback,
-		MaskSecrets: true,
-		TTL:         30 * time.Minute,
+		ID:            "sb-001",
+		SourceDir:     "/tmp/demo-repo",
+		Net:           NetLoopback,
+		MaskSensitive: true,
+		TTL:           30 * time.Minute,
 	}
 	if err := ok.Validate(); err != nil {
 		t.Fatalf("expected valid spec, got error: %v", err)

@@ -1,20 +1,16 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"github.com/dorokuma/forkbox/internal/cli"
 )
 
-const version = "0.1.0-dev"
-
 func main() {
-	if len(os.Args) > 1 && (os.Args[1] == "--version" || os.Args[1] == "version") {
-		fmt.Printf("forkbox %s\n", version)
-		return
-	}
-	fmt.Fprintf(os.Stderr, "forkbox %s — Millisecond CoW ephemeral workspace sandbox for coding agents\n", version)
-	fmt.Fprintln(os.Stderr, "Usage: forkbox <fork|exec|diff|apply|drop|race|mcp|version>")
-	if len(os.Args) <= 1 {
-		os.Exit(2)
-	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr))
 }
