@@ -260,9 +260,13 @@ func (m *Manager) List() ([]*Record, error) {
 type ExecInput struct {
 	Command      []string
 	Net          NetMode
+	Tier         string
 	AllowEnv     []string
 	Timeout      time.Duration
+	MaxMemMB     uint64
+	MaxCPUSec    uint64
 	ForceGuarded bool
+	SelfBinary   string
 }
 
 // Exec runs a command inside the sandbox under adaptive containment.
@@ -283,11 +287,15 @@ func (m *Manager) Exec(ctx context.Context, idOrName string, in ExecInput) (*run
 		WorkDir:       rec.WorkDir,
 		TmpDir:        rec.TmpDir,
 		NetMode:       string(netMode),
+		Tier:          in.Tier,
 		MaskSensitive: rec.MaskSensitive,
 		AllowEnv:      in.AllowEnv,
 		Timeout:       in.Timeout,
+		MaxMemMB:      in.MaxMemMB,
+		MaxCPUSec:     in.MaxCPUSec,
 		Command:       in.Command,
 		ForceGuarded:  in.ForceGuarded,
+		SelfBinary:    in.SelfBinary,
 	})
 }
 

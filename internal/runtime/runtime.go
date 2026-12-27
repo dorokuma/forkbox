@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,16 +21,21 @@ type ExecOptions struct {
 	WorkDir       string
 	TmpDir        string
 	NetMode       string // "loopback", "none", "host"
+	Tier          string // "auto", "namespace", "landlock", "guarded"
 	MaskSensitive bool
 	AllowEnv      []string
 	Timeout       time.Duration
+	MaxMemMB      uint64
+	MaxCPUSec     uint64
 	Command       []string
 	Stdin         io.Reader
 	// StreamStdout / StreamStderr optionally mirror output live in addition to capturing it.
 	StreamStdout io.Writer
 	StreamStderr io.Writer
-	// ForceGuarded disables bwrap even when available (useful in tests/diagnostics).
+	// ForceGuarded disables bwrap and landlock even when available.
 	ForceGuarded bool
+	// SelfBinary overrides os.Executable() when spawning the Landlock trampoline.
+	SelfBinary string
 }
 
 // ExecResult captures command outcome and active containment metadata.
@@ -71,15 +77,39 @@ func Run(ctx context.Context, caps probe.Capabilities, opts ExecOptions) (*ExecR
 		defer cancel()
 	}
 
-	useBwrap := !opts.ForceGuarded && caps.BwrapUsable && caps.BwrapPath != ""
-	tier := probe.TierGuarded
-	var cmd *exec.Cmd
+	tier, err := resolveTier(caps, opts)
+	if err != nil {
+		return nil, err
+	}
 
-	if useBwrap {
-		tier = probe.TierNamespace
+	var cmd *exec.Cmd
+	switch tier {
+	case probe.TierNamespace:
 		args := buildBwrapArgs(opts.WorkDir, opts.TmpDir, netMode, opts.Command)
 		cmd = exec.Command(caps.BwrapPath, args...)
-	} else {
+
+	case probe.TierLandlock:
+		selfBin := opts.SelfBinary
+		if selfBin == "" {
+			selfBin, err = os.Executable()
+			if err != nil {
+				return nil, fmt.Errorf("resolve executable for landlock: %w", err)
+			}
+		}
+		trampArgs := []string{
+			"__landlock-exec",
+			"--work-dir", opts.WorkDir,
+			"--tmp-dir", opts.TmpDir,
+			"--max-mem-mb", strconv.FormatUint(opts.MaxMemMB, 10),
+			"--max-cpu-sec", strconv.FormatUint(opts.MaxCPUSec, 10),
+			"--",
+		}
+		trampArgs = append(trampArgs, opts.Command...)
+		cmd = exec.Command(selfBin, trampArgs...)
+		cmd.Dir = opts.WorkDir
+
+	default:
+		tier = probe.TierGuarded
 		cmd = exec.Command(opts.Command[0], opts.Command[1:]...)
 		cmd.Dir = opts.WorkDir
 	}
@@ -118,7 +148,6 @@ func Run(ctx context.Context, caps probe.Capabilities, opts ExecOptions) (*ExecR
 	timedOut := false
 	select {
 	case waitErr = <-doneCh:
-		// Reap any stray background children still alive in the process group.
 		killProcessGroup(pid)
 	case <-runCtx.Done():
 		timedOut = errors.Is(runCtx.Err(), context.DeadlineExceeded)
@@ -149,6 +178,37 @@ func Run(ctx context.Context, caps probe.Capabilities, opts ExecOptions) (*ExecR
 	return res, nil
 }
 
+func resolveTier(caps probe.Capabilities, opts ExecOptions) (probe.ContainmentTier, error) {
+	if opts.ForceGuarded {
+		return probe.TierGuarded, nil
+	}
+	req := strings.TrimSpace(strings.ToLower(opts.Tier))
+	switch req {
+	case "", "auto":
+		if caps.BwrapUsable && caps.BwrapPath != "" {
+			return probe.TierNamespace, nil
+		}
+		if caps.LandlockABI > 0 {
+			return probe.TierLandlock, nil
+		}
+		return probe.TierGuarded, nil
+	case "namespace":
+		if !caps.BwrapUsable || caps.BwrapPath == "" {
+			return "", errors.New("namespace tier requested but bwrap is unavailable on this host")
+		}
+		return probe.TierNamespace, nil
+	case "landlock":
+		if caps.LandlockABI <= 0 {
+			return "", errors.New("landlock tier requested but Linux Landlock LSM is unavailable on this host")
+		}
+		return probe.TierLandlock, nil
+	case "guarded":
+		return probe.TierGuarded, nil
+	default:
+		return "", fmt.Errorf("invalid containment tier %q (expected auto|namespace|landlock|guarded)", opts.Tier)
+	}
+}
+
 func buildBwrapArgs(workDir, tmpDir, netMode string, command []string) []string {
 	args := []string{
 		"--ro-bind", "/", "/",
@@ -170,7 +230,7 @@ func buildBwrapArgs(workDir, tmpDir, netMode string, command []string) []string 
 	return args
 }
 
-func buildSanitizedEnv(hostEnv []string, tmpDir string, maskSecrets bool, allowList []string) []string {
+func buildSanitizedEnv(hostEnv []string, tmpDir string, maskSensitive bool, allowList []string) []string {
 	allowed := make(map[string]bool, len(allowList))
 	for _, k := range allowList {
 		k = strings.TrimSpace(k)
@@ -182,7 +242,7 @@ func buildSanitizedEnv(hostEnv []string, tmpDir string, maskSecrets bool, allowL
 	goCache := filepath.Join(tmpDir, "go-build")
 	_ = os.MkdirAll(goCache, 0o700)
 
-	out := make([]string, 0, len(hostEnv)+4)
+	out := make([]string, 0, len(hostEnv)+5)
 	for _, kv := range hostEnv {
 		idx := strings.IndexByte(kv, '=')
 		if idx <= 0 {
@@ -192,7 +252,7 @@ func buildSanitizedEnv(hostEnv []string, tmpDir string, maskSecrets bool, allowL
 		if key == "TMPDIR" || key == "TEMP" || key == "TMP" || key == "GOCACHE" {
 			continue
 		}
-		if maskSecrets && !allowed[key] && isSensitiveEnvKey(key) {
+		if maskSensitive && !allowed[key] && isSensitiveEnvKey(key) {
 			continue
 		}
 		out = append(out, kv)

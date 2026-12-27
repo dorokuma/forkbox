@@ -8,18 +8,28 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/dorokuma/forkbox/internal/config"
 	"github.com/dorokuma/forkbox/internal/manifest"
+	"github.com/dorokuma/forkbox/internal/mcpserver"
+	"github.com/dorokuma/forkbox/internal/race"
+	"github.com/dorokuma/forkbox/internal/runtime"
 	"github.com/dorokuma/forkbox/internal/sandbox"
 	"github.com/dorokuma/forkbox/internal/storage"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // Run executes the forkbox CLI and returns the process exit code.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	// Internal trampoline for Linux Landlock LSM containment.
+	if len(args) > 0 && args[0] == "__landlock-exec" {
+		return cmdLandlockExec(args[1:], stderr)
+	}
+
 	stateDir, subcmd, rest, code := parseGlobal(args, stdout, stderr)
 	if code >= 0 {
 		return code
@@ -55,11 +65,42 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return cmdApply(mgr, rest, stdout, stderr)
 	case "drop", "rm":
 		return cmdDrop(mgr, rest, stdout, stderr)
+	case "race":
+		return cmdRace(ctx, mgr, rest, stdout, stderr)
+	case "mcp":
+		return cmdMCP(ctx, mgr, rest, os.Stdin, stdout, stderr)
+	case "mcp-config":
+		return cmdMCPConfig(stateDir, rest, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "error: unknown command %q\n", subcmd)
 		printUsage(stderr)
 		return 2
 	}
+}
+
+func cmdLandlockExec(args []string, stderr io.Writer) int {
+	var fbArgs, cmdArgs []string
+	for i, a := range args {
+		if a == "--" {
+			fbArgs = args[:i]
+			cmdArgs = args[i+1:]
+			break
+		}
+	}
+	fs := newFlagSet("__landlock-exec")
+	workDir := fs.String("work-dir", "", "writable sandbox workdir")
+	tmpDir := fs.String("tmp-dir", "", "writable sandbox tmpdir")
+	maxMemMB := fs.Uint64("max-mem-mb", 0, "RLIMIT_AS in MiB")
+	maxCPUSec := fs.Uint64("max-cpu-sec", 0, "RLIMIT_CPU in seconds")
+	if err := fs.Parse(fbArgs); err != nil {
+		fmt.Fprintf(stderr, "error: __landlock-exec: %v\n", err)
+		return 2
+	}
+	if err := runtime.RunLandlockTrampoline(*workDir, *tmpDir, *maxMemMB, *maxCPUSec, cmdArgs); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 func parseGlobal(args []string, stdout, stderr io.Writer) (stateDir, subcmd string, rest []string, exitCode int) {
@@ -112,20 +153,23 @@ func parseGlobal(args []string, stdout, stderr io.Writer) (stateDir, subcmd stri
 }
 
 func printUsage(w io.Writer) {
-	fmt.Fprintf(w, `forkbox %s — Millisecond CoW ephemeral workspace sandboxes for coding agents
+	fmt.Fprintf(w, `forkbox %s — Millisecond CoW ephemeral workspace sandboxes & parallel trial arena
 
 Usage:
   forkbox [--state-dir <dir>] <command> [flags]
 
 Commands:
-  doctor   Probe host CoW (FICLONE/reflink), bwrap/userns, and Landlock capabilities
-  fork     Create an instant CoW workspace fork with Base Manifest & secret masking
-  exec     Run a command inside an isolated sandbox (forkbox exec <id> -- <cmd...>)
-  list     List active and expired sandboxes
-  diff     Show clean ignore-aware unified diff against Base Manifest
-  apply    3-way drift-checked atomic apply back to host workspace (exit 3 on conflict)
-  drop     Remove a sandbox (<id>, --expired, or --all)
-  version  Print version
+  doctor      Probe host CoW (FICLONE/reflink), bwrap/userns, and Landlock capabilities
+  fork        Create an instant CoW workspace fork with Base Manifest & secret masking
+  exec        Run a command inside adaptive containment (namespace|landlock|guarded)
+  list        List active and expired sandboxes
+  diff        Show clean ignore-aware unified diff against Base Manifest
+  apply       3-way drift-checked atomic apply back to host workspace (exit 3 on conflict)
+  drop        Remove a sandbox (<id>, --expired, or --all)
+  race        Run parallel candidate commands in sibling sandboxes and rank winners
+  mcp         Start single-tool stdio MCP server (forkbox tool + resources)
+  mcp-config  Print MCP server configuration JSON
+  version     Print version
 `, Version)
 }
 
@@ -167,9 +211,9 @@ func cmdFork(mgr *sandbox.Manager, args []string, stdout, stderr io.Writer) int 
 	fs := newFlagSet("fork")
 	cwdFlag := fs.String("cwd", "", "source directory to fork (default: current directory)")
 	name := fs.String("name", "", "optional unique sandbox alias")
-	driver := fs.String("driver", "auto", "storage driver: auto|reflink|snapshot")
-	netMode := fs.String("net", "loopback", "network policy: loopback|none|host")
-	ttl := fs.Duration("ttl", 2*time.Hour, "time-to-live duration")
+	driver := fs.String("driver", "", "storage driver: auto|reflink|snapshot")
+	netMode := fs.String("net", "", "network policy: loopback|none|host")
+	ttl := fs.Duration("ttl", 0, "time-to-live duration")
 	noMask := fs.Bool("no-mask-secrets", false, "do not mask .env/key files")
 	jsonOut := fs.Bool("json", false, "output JSON")
 
@@ -192,13 +236,44 @@ func cmdFork(mgr *sandbox.Manager, args []string, stdout, stderr io.Writer) int 
 		src = wd
 	}
 
+	repoCfg, _ := config.Load(src)
+
+	drv := *driver
+	if drv == "" {
+		drv = repoCfg.Driver
+	}
+	if drv == "" {
+		drv = "auto"
+	}
+	net := *netMode
+	if net == "" {
+		net = repoCfg.Net
+	}
+	if net == "" {
+		net = "loopback"
+	}
+	effTTL := *ttl
+	if effTTL == 0 {
+		effTTL = repoCfg.TTL
+	}
+	if effTTL == 0 {
+		effTTL = 2 * time.Hour
+	}
+	mask := true
+	if repoCfg.MaskSensitive != nil {
+		mask = *repoCfg.MaskSensitive
+	}
+	if *noMask {
+		mask = false
+	}
+
 	rec, err := mgr.Fork(sandbox.ForkOptions{
 		SourceDir:     src,
 		Name:          *name,
-		Driver:        storage.DriverKind(*driver),
-		Net:           sandbox.NetMode(*netMode),
-		MaskSensitive: !*noMask,
-		TTL:           *ttl,
+		Driver:        storage.DriverKind(drv),
+		Net:           sandbox.NetMode(net),
+		MaskSensitive: mask,
+		TTL:           effTTL,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: fork: %v\n", err)
@@ -217,7 +292,6 @@ func cmdFork(mgr *sandbox.Manager, args []string, stdout, stderr io.Writer) int 
 }
 
 func cmdExec(ctx context.Context, mgr *sandbox.Manager, args []string, stdout, stderr io.Writer) int {
-	// Split around "--" so command flags are never consumed by forkbox's flag parser.
 	var fbArgs, cmdArgs []string
 	sepIdx := -1
 	for i, a := range args {
@@ -238,7 +312,6 @@ func cmdExec(ctx context.Context, mgr *sandbox.Manager, args []string, stdout, s
 		return 2
 	}
 
-	// Support flags either before or after <id|name>.
 	var id string
 	var flagArgs []string
 	i := 0
@@ -258,15 +331,17 @@ func cmdExec(ctx context.Context, mgr *sandbox.Manager, args []string, stdout, s
 			i++
 			continue
 		}
-		// Remaining tokens without "--" are treated as the command.
 		cmdArgs = append(fbArgs[i:], cmdArgs...)
 		break
 	}
 
 	fs := newFlagSet("exec")
 	netMode := fs.String("net", "", "override network policy: loopback|none|host")
+	tier := fs.String("tier", "auto", "containment tier: auto|namespace|landlock|guarded")
 	timeout := fs.Duration("timeout", 5*time.Minute, "command timeout")
 	allowEnv := fs.String("allow-env", "", "comma-separated host env keys allowed into sandbox")
+	maxMemMB := fs.Uint64("max-mem-mb", 0, "optional memory limit in MiB (landlock tier)")
+	maxCPUSec := fs.Uint64("max-cpu-sec", 0, "optional CPU time limit in seconds (landlock tier)")
 	forceGuarded := fs.Bool("force-guarded", false, "force guarded subprocess tier")
 	jsonOut := fs.Bool("json", false, "output JSON")
 
@@ -291,8 +366,11 @@ func cmdExec(ctx context.Context, mgr *sandbox.Manager, args []string, stdout, s
 	res, err := mgr.Exec(ctx, id, sandbox.ExecInput{
 		Command:      cmdArgs,
 		Net:          sandbox.NetMode(*netMode),
+		Tier:         *tier,
 		AllowEnv:     allowList,
 		Timeout:      *timeout,
+		MaxMemMB:     *maxMemMB,
+		MaxCPUSec:    *maxCPUSec,
 		ForceGuarded: *forceGuarded,
 	})
 	if err != nil {
@@ -313,6 +391,200 @@ func cmdExec(ctx context.Context, mgr *sandbox.Manager, args []string, stdout, s
 		_, _ = io.WriteString(stderr, res.Stderr)
 	}
 	return res.ExitCode
+}
+
+type multiStringFlag []string
+
+func (m *multiStringFlag) String() string { return strings.Join(*m, "; ") }
+func (m *multiStringFlag) Set(v string) error {
+	*m = append(*m, v)
+	return nil
+}
+
+func cmdRace(ctx context.Context, mgr *sandbox.Manager, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("race")
+	cwdFlag := fs.String("cwd", "", "source directory to race against (default: current directory)")
+	var cmds multiStringFlag
+	fs.Var(&cmds, "cmd", "candidate shell command (repeatable, optional label=cmd syntax)")
+	verifyCmd := fs.String("verify", "", "verification shell command run after each candidate succeeds")
+	driver := fs.String("driver", "", "storage driver: auto|reflink|snapshot")
+	netMode := fs.String("net", "", "network policy: loopback|none|host")
+	tier := fs.String("tier", "auto", "containment tier: auto|namespace|landlock|guarded")
+	timeout := fs.Duration("timeout", 5*time.Minute, "per-command timeout")
+	concurrency := fs.Int("concurrency", 0, "max parallel sandboxes (default: all)")
+	dropLosers := fs.Bool("drop-losers", false, "drop all non-winning sandboxes after ranking")
+	dropAll := fs.Bool("cleanup", false, "drop all sandboxes after reporting")
+	jsonOut := fs.Bool("json", false, "output JSON")
+
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintf(stderr, "error: race: %v\n", err)
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "error: race: unexpected positional arguments: %v\n", fs.Args())
+		return 2
+	}
+	if len(cmds) == 0 {
+		fmt.Fprintln(stderr, "error: race: pass at least one --cmd")
+		return 2
+	}
+
+	src := *cwdFlag
+	if strings.TrimSpace(src) == "" {
+		wd, err := os.Getwd()
+		if err != nil {
+			fmt.Fprintf(stderr, "error: race: %v\n", err)
+			return 1
+		}
+		src = wd
+	}
+	repoCfg, _ := config.Load(src)
+
+	drv := *driver
+	if drv == "" {
+		drv = repoCfg.Driver
+	}
+	if drv == "" {
+		drv = "auto"
+	}
+	net := *netMode
+	if net == "" {
+		net = repoCfg.Net
+	}
+	if net == "" {
+		net = "loopback"
+	}
+	verify := *verifyCmd
+	if verify == "" {
+		verify = repoCfg.VerifyCmd
+	}
+
+	cands := make([]race.Candidate, 0, len(cmds))
+	for i, raw := range cmds {
+		label := fmt.Sprintf("cand-%d", i+1)
+		cmdStr := raw
+		if eq := strings.IndexByte(raw, '='); eq > 0 && !strings.ContainsAny(raw[:eq], " \t/'\"") {
+			label = raw[:eq]
+			cmdStr = raw[eq+1:]
+		}
+		cands = append(cands, race.Candidate{Label: label, Command: cmdStr})
+	}
+
+	rep, err := race.Run(ctx, mgr, race.Options{
+		SourceDir:     src,
+		Candidates:    cands,
+		VerifyCmd:     verify,
+		Driver:        storage.DriverKind(drv),
+		Net:           sandbox.NetMode(net),
+		Tier:          *tier,
+		MaskSensitive: true,
+		AllowEnv:      repoCfg.AllowEnv,
+		Timeout:       *timeout,
+		MaxMemMB:      repoCfg.MaxMemMB,
+		MaxCPUSec:     repoCfg.MaxCPUSec,
+		Concurrency:   *concurrency,
+		DropLosers:    *dropLosers,
+		DropAll:       *dropAll,
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: race: %v\n", err)
+		return 1
+	}
+
+	if *jsonOut {
+		if code := writeJSON(stdout, stderr, rep); code != 0 {
+			return code
+		}
+		if rep.WinnerID == "" {
+			return 1
+		}
+		return 0
+	}
+
+	fmt.Fprintf(stdout, "Forkbox Race (%d candidates, %.1fms)\n", len(rep.Results), float64(rep.Duration)/1e6)
+	for _, r := range rep.Results {
+		status := "FAIL"
+		if r.Passed {
+			status = "PASS"
+		}
+		droppedTag := ""
+		if r.Dropped {
+			droppedTag = " [dropped]"
+		}
+		fmt.Fprintf(stdout, "  #%d  %-12s  %-4s  id=%-15s  files=%d delta=%d  %.1fms%s\n",
+			r.Rank, r.Label, status, r.SandboxID, r.ChangedFiles, r.LinesDelta,
+			float64(r.TotalDuration)/1e6, droppedTag)
+	}
+	if rep.WinnerID != "" {
+		fmt.Fprintf(stdout, "Winner: %s (%s) — inspect with `forkbox diff %s` or `forkbox apply %s`\n",
+			rep.WinnerLabel, rep.WinnerID, rep.WinnerID, rep.WinnerID)
+		return 0
+	}
+	fmt.Fprintln(stdout, "No candidate passed.")
+	return 1
+}
+
+func cmdMCP(ctx context.Context, mgr *sandbox.Manager, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlagSet("mcp")
+	allowRoot := fs.String("allow-root", "", "restrict MCP fork/race source_dir to this directory tree")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintf(stderr, "error: mcp: %v\n", err)
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "error: mcp: unexpected positional arguments: %v\n", fs.Args())
+		return 2
+	}
+	if err := mcpserver.RunStdio(ctx, mcpserver.Config{
+		Manager:   mgr,
+		AllowRoot: *allowRoot,
+	}, stdin, stdout); err != nil {
+		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+			return 0
+		}
+		fmt.Fprintf(stderr, "error: mcp: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func cmdMCPConfig(stateDir string, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("mcp-config")
+	allowRoot := fs.String("allow-root", "", "optional directory confinement passed to forkbox mcp")
+	if err := fs.Parse(args); err != nil {
+		fmt.Fprintf(stderr, "error: mcp-config: %v\n", err)
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "error: mcp-config: unexpected positional arguments: %v\n", fs.Args())
+		return 2
+	}
+	binPath, err := os.Executable()
+	if err != nil {
+		binPath = "forkbox"
+	}
+	mcpArgs := []string{}
+	if strings.TrimSpace(stateDir) != "" {
+		mcpArgs = append(mcpArgs, "--state-dir", stateDir)
+	}
+	mcpArgs = append(mcpArgs, "mcp")
+	if strings.TrimSpace(*allowRoot) != "" {
+		abs, err := filepath.Abs(*allowRoot)
+		if err == nil {
+			mcpArgs = append(mcpArgs, "--allow-root", abs)
+		} else {
+			mcpArgs = append(mcpArgs, "--allow-root", *allowRoot)
+		}
+	}
+	cfg := map[string]any{
+		"mcpServers": map[string]any{
+			"forkbox": map[string]any{
+				"command": binPath,
+				"args":    mcpArgs,
+			},
+		},
+	}
+	return writeJSON(stdout, stderr, cfg)
 }
 
 func cmdList(mgr *sandbox.Manager, args []string, stdout, stderr io.Writer) int {
