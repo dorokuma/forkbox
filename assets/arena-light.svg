@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc" font-family="Inter, -apple-system, 'Segoe UI', 'Liberation Sans', 'Noto Sans', sans-serif">
+  <title id="title">forkbox race: from a base snapshot through a parallel arena to a checked apply</title>
+  <desc id="desc">The base manifest and CoW clone feed three candidates. Each crosses a verify checkpoint. race ranks candidates by Passed, VerifyOK, ExecOK, fewer changed lines, shorter duration, then label, and reports a winner ID without applying it. Inspect the winner with forkbox diff, then run apply explicitly with a three-way check, exit 3 on conflict, and no partial writes. Scores are illustrative.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#F7FCFA"/><stop offset="0.5" stop-color="#F0FAF6"/><stop offset="1" stop-color="#EBF8F3"/></linearGradient>
+    <linearGradient id="card" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#E9F7F0"/></linearGradient>
+  </defs>
+  <rect width="1200" height="300" rx="18" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="1199" height="299" rx="18" fill="none" stroke="#C4E3D5"/>
+  <g font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">
+    <text x="38" y="42" font-size="11" letter-spacing="1.5" fill="#047857">02 / THE ARENA LOOP</text>
+    <text x="1159" y="42" text-anchor="end" font-size="10" fill="#4B6B60">ONE BASE → N TRIALS → ONE CHECKED RETURN</text>
+  </g>
+  <path d="M34 58H1166" stroke="#C4E3D5"/>
+  <text x="38" y="88" font-size="16" font-weight="700" fill="#0B2B22">Base snapshot</text>
+  <text x="386" y="88" font-size="16" font-weight="700" fill="#0B2B22">Parallel arena</text>
+  <text x="944" y="88" font-size="16" font-weight="700" fill="#0B2B22">Safe apply</text>
+  <text x="38" y="110" font-size="12" fill="#4B6B60">Fork once. Reuse the baseline.</text>
+  <text x="386" y="110" font-size="12" fill="#4B6B60">Run in sibling sandboxes. Verify every candidate.</text>
+  <text x="944" y="110" font-size="12" fill="#4B6B60">Choose explicitly. Check before writing.</text>
+  <rect x="34" y="130" width="300" height="143" rx="12" fill="url(#card)" stroke="#9FCEB8"/>
+  <rect x="382" y="130" width="510" height="143" rx="12" fill="url(#card)" stroke="#9FCEB8"/>
+  <rect x="940" y="130" width="226" height="143" rx="12" fill="url(#card)" stroke="#9FCEB8"/>
+  <g font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">
+    <g transform="translate(52 147)">
+      <rect x="0" y="0" width="27" height="27" rx="7" fill="#DDF3E8" stroke="#8BC7AB"/>
+      <path d="M8 9H19V19H8Z" fill="none" stroke="#047857" stroke-width="1.5"/>
+      <path d="M11 9V7A2.5 2.5 0 0 1 16 7V9" fill="none" stroke="#047857" stroke-width="1.5"/>
+    </g>
+    <text x="90" y="165" font-size="12" fill="#0B2B22">base manifest</text>
+    <g transform="translate(52 185)">
+      <rect x="0" y="0" width="27" height="27" rx="7" fill="#DDF3E8" stroke="#8BC7AB"/>
+      <path d="M8 7V20H19" fill="none" stroke="#047857" stroke-width="1.6"/>
+      <path d="M14 7H20V13" fill="none" stroke="#047857" stroke-width="1.6"/>
+    </g>
+    <text x="90" y="203" font-size="12" fill="#0B2B22">CoW clone</text>
+    <g transform="translate(52 223)">
+      <rect x="0" y="0" width="27" height="27" rx="7" fill="#DDF3E8" stroke="#8BC7AB"/>
+      <path d="M8 9H19V19H8Z" fill="none" stroke="#047857" stroke-width="1.5"/>
+      <path d="M11 9V7A2.5 2.5 0 0 1 16 7V9" fill="none" stroke="#047857" stroke-width="1.5"/>
+    </g>
+    <text x="90" y="241" font-size="12" fill="#0B2B22">Secrets excluded</text>
+  </g>
+  <path d="M334 201H375M368 195L376 201L368 207" fill="none" stroke="#059669" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M362 160V241" fill="none" stroke="#77B59A" stroke-width="1.3" stroke-dasharray="4 5"/>
+  <path d="M362 164H400M362 201H400M362 238H400" fill="none" stroke="#059669" stroke-width="1.5"/>
+  <g font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace" font-size="11">
+    <g fill="#365D4D">
+      <text x="402" y="158">Candidate A</text>
+      <text x="402" y="195" fill="#0B2B22">Candidate B</text>
+      <text x="402" y="232">Candidate C</text>
+    </g>
+    <path d="M478 164H754M478 201H754M478 238H754" fill="none" stroke="#9FCBB7"/>
+    <path d="M478 201H754" fill="none" stroke="#059669" stroke-width="2"/>
+    <g fill="#D8F4E5" stroke="#059669" stroke-width="1.3">
+      <path d="M490 164L502 158L514 164L502 170Z"/>
+      <path d="M490 201L502 195L514 201L502 207Z"/>
+      <path d="M490 238L502 232L514 238L502 244Z"/>
+    </g>
+    <path d="M497 164L501 168L507 161M497 201L501 205L507 198M497 238L501 242L507 235" fill="none" stroke="#047857" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <g fill="#365D4D">
+      <text x="522" y="158">verify</text>
+      <text x="522" y="195" fill="#047857" font-weight="700">verify</text>
+      <text x="522" y="232">verify</text>
+    </g>
+    <g fill="#4B6B60"><text x="588" y="158">+42</text><text x="588" y="232">+95</text></g>
+    <text x="588" y="195" fill="#047857" font-weight="700">+18</text>
+    <g fill="#4B6B60"><text x="642" y="158">1.8s</text><text x="642" y="232">2.3s</text></g>
+    <text x="642" y="195" fill="#047857" font-weight="700">1.4s</text>
+    <g fill="#D5EAE0"><rect x="688" y="159" width="64" height="6" rx="3"/><rect x="688" y="196" width="31" height="6" rx="3"/><rect x="688" y="233" width="72" height="6" rx="3"/></g>
+    <g fill="#87B8A1"><rect x="688" y="159" width="30" height="6" rx="3"/><rect x="688" y="233" width="54" height="6" rx="3"/></g>
+    <g fill="#059669"><rect x="688" y="196" width="26" height="6" rx="3"/></g>
+    <g font-size="10">
+      <rect x="772" y="152" width="82" height="21" rx="6" fill="#F1F9F4" stroke="#B2D2C1"/>
+      <circle cx="785" cy="162.5" r="4" fill="none" stroke="#5B8976" stroke-width="1.3"/>
+      <text x="796" y="166" fill="#4B6B60">Discard</text>
+      <rect x="772" y="189" width="106" height="21" rx="6" fill="#D1FAE5" stroke="#059669"/>
+      <path d="M780 199L784 203L792 194" fill="none" stroke="#047857" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="799" y="203" fill="#047857" font-weight="700">Winner ID</text>
+      <rect x="772" y="226" width="82" height="21" rx="6" fill="#F1F9F4" stroke="#B2D2C1"/>
+      <circle cx="785" cy="236.5" r="4" fill="none" stroke="#5B8976" stroke-width="1.3"/>
+      <text x="796" y="240" fill="#4B6B60">Discard</text>
+    </g>
+  </g>
+  <path d="M898 201H932M924 195L933 201L924 207" fill="none" stroke="#059669" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M960 166L977 158L994 166V182Q994 196 977 205Q960 196 960 182Z" fill="#D8F4E5" stroke="#059669" stroke-width="1.8"/>
+    <path d="M968 179L975 186L987 172" stroke="#047857" stroke-width="2.5"/>
+    <path d="M1012 159H1140M1012 192H1095M1012 225H1125" stroke="#8ABEA3" stroke-width="1.5"/>
+  </g>
+  <g font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace" font-size="11">
+    <text x="1021" y="170" fill="#0B2B22">diff winner → apply</text>
+    <text x="1021" y="203" fill="#0B2B22">3-way check</text>
+    <text x="1021" y="236" fill="#0B2B22">Conflict → exit 3</text>
+  </g>
+  <text x="38" y="291" font-size="9" fill="#4B6B60" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">Scores are illustrative. forkbox race ranks candidates; it never applies a winner.</text>
+</svg>
