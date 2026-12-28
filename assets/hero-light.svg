@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380" role="img" aria-labelledby="title desc" font-family="Inter, -apple-system, 'Segoe UI', 'Liberation Sans', 'Noto Sans', sans-serif">
+  <title id="title">forkbox | Parallel forks. One checked return.</title>
+  <desc id="desc">Three floating copy-on-write sandboxes share a host workspace. Trial b wins with the smallest verified diff and returns through an explicit, three-way checked apply. Scores are illustrative.</desc>
+  <defs>
+    <linearGradient id="bg" x2="1" y2="0.6"><stop stop-color="#F7FCFA"/><stop offset="0.55" stop-color="#F0FAF6"/><stop offset="1" stop-color="#EBF8F3"/></linearGradient>
+    <radialGradient id="halo"><stop stop-color="#10B981" stop-opacity="0.12"/><stop offset="1" stop-color="#10B981" stop-opacity="0"/></radialGradient>
+    <linearGradient id="glass" x2="0.3" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#DDF5EE"/></linearGradient>
+    <linearGradient id="winner" x2="0.4" y2="1"><stop stop-color="#ECFFF6"/><stop offset="1" stop-color="#9BE7CC"/></linearGradient>
+    <linearGradient id="host" x2="0.8" y2="1"><stop stop-color="#F3FCF8"/><stop offset="1" stop-color="#DDEFE7"/></linearGradient>
+  </defs>
+  <rect width="1200" height="380" rx="20" fill="url(#bg)"/>
+  <rect x="0.5" y="0.5" width="1199" height="379" rx="20" fill="none" stroke="#CDE6DB"/>
+  <rect x="568" y="20" width="610" height="344" fill="url(#halo)"/>
+  <g fill="none" stroke="#047857" stroke-opacity="0.07">
+    <path d="M580 60H1176M580 100H1176M580 140H1176M580 180H1176M580 220H1176M580 260H1176M580 300H1176M580 340H1176"/>
+    <path d="M620 24V356M660 24V356M700 24V356M740 24V356M780 24V356M820 24V356M860 24V356M900 24V356M940 24V356M980 24V356M1020 24V356M1060 24V356M1100 24V356M1140 24V356"/>
+  </g>
+  <g fill="none" stroke="#0D9488" stroke-width="1" opacity="0.5"><path d="M582 44V28H598M1162 28H1178V44M582 336V352H598M1162 352H1178V336"/></g>
+  <g font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">
+    <circle cx="43" cy="46" r="3" fill="#059669"/>
+    <text x="55" y="50" font-size="11" letter-spacing="2" fill="#047857">LOCAL FORKS / PARALLEL IDEAS</text>
+    <text x="610" y="50" font-size="10" letter-spacing="1.5" fill="#4B6B60">CoW ARENA</text>
+    <text x="1138" y="50" text-anchor="end" font-size="10" fill="#4B6B60">01 / FORK + RACE</text>
+  </g>
+  <g fill="none" stroke="#059669" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M53 96H43V144H53M93 96H103V144H93"/><path d="M73 139V121M73 121L60 109V101M73 121L86 109V101"/></g>
+  <g fill="#F7FCFA" stroke="#0D9488" stroke-width="2"><circle cx="60" cy="100" r="4"/><circle cx="86" cy="100" r="4"/><circle cx="73" cy="141" r="4"/></g>
+  <text x="119" y="145" font-size="68" font-weight="800" letter-spacing="-3" fill="#0B2B22">forkbox</text>
+  <text x="42" y="192" font-size="23" font-weight="600" letter-spacing="-0.5" fill="#0B2B22">Fork fast. Race ideas. Merge what passes.</text>
+  <text x="42" y="224" font-size="15" fill="#4B6B60">Disposable workspaces for AI coding agents.</text>
+  <text x="42" y="247" font-size="15" fill="#4B6B60">Shared data. Isolated edits. One checked return.</text>
+  <g font-size="11" font-weight="600" fill="#047857" stroke="#B4DFCB">
+    <rect x="42" y="278" width="82" height="28" rx="14" fill="#E7F6EE"/><rect x="132" y="278" width="136" height="28" rx="14" fill="#E7F6EE"/><rect x="276" y="278" width="130" height="28" rx="14" fill="#E7F6EE"/><rect x="414" y="278" width="96" height="28" rx="14" fill="#E7F6EE"/>
+    <g stroke="none" text-anchor="middle"><text x="83" y="296">Go 1.21+</text><text x="200" y="296">Zero Dependencies</text><text x="341" y="296">Landlock + bwrap</text><text x="462" y="296">MCP Server</text></g>
+  </g>
+  <path d="M42 337H510" stroke="#CDE6DB"/>
+  <text x="42" y="358" font-size="10" letter-spacing="1.5" fill="#4B6B60" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">FORK / EXEC / DIFF / APPLY / DROP</text>
+  <g stroke="#80B8A0" stroke-width="1.2" stroke-linejoin="round"><path d="M612 291L715 245L1164 291L1061 337Z" fill="url(#host)"/><path d="M612 291L1061 337V348L612 302Z" fill="#D1E8DC"/><path d="M1061 337L1164 291V302L1061 348Z" fill="#BDDCCD"/></g>
+  <g fill="none" stroke="#529C7E" stroke-width="1.2" stroke-dasharray="4 5" opacity="0.65"><path d="M667 182V279M748 194V287M842 170V264M923 182V282M1019 182V290M1100 194V304"/></g>
+  <text x="778" y="79" font-size="10" fill="#4B6B60" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">FICLONE / shared unchanged blocks</text>
+  <g opacity="0.78">
+    <text x="710" y="118" text-anchor="middle" font-size="13" font-weight="600" fill="#315F4C">trial-a</text>
+    <g stroke="#5EAB91" stroke-linejoin="round"><path d="M638 160L690 134L800 165L748 191Z" fill="url(#glass)"/><path d="M638 160L748 191V201L638 170Z" fill="#B6DFCE"/><path d="M748 191L800 165V175L748 201Z" fill="#9BD0BA"/></g>
+    <g fill="#A2D4BE" stroke="#568F75" stroke-width="0.6"><path d="M666 156L681 149L702 155L687 163Z"/><path d="M694 164L709 157L730 163L715 171Z"/><path d="M722 172L737 165L758 171L743 179Z"/></g>
+    <path d="M697 147L712 140L733 146L718 154Z" fill="#0891B2"/>
+    <rect x="628" y="212" width="171" height="26" rx="7" fill="#F3FBF7" stroke="#ABCDBD"/>
+    <text x="713" y="229" text-anchor="middle" font-size="11" fill="#315F4C" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">diff +42 · 1.8s</text>
+  </g>
+  <g>
+    <rect x="820" y="91" width="150" height="25" rx="12.5" fill="#D1FAE5" stroke="#059669"/>
+    <circle cx="836" cy="103.5" r="3" fill="#059669"/>
+    <text x="847" y="108" font-size="12" font-weight="700" fill="#047857">trial-b / winner</text>
+    <g stroke="#059669" stroke-linejoin="round"><path d="M813 148L865 122L975 153L923 179Z" fill="url(#winner)" stroke-width="2.5"/><path d="M813 148L923 179V189L813 158Z" fill="#6DCEAA"/><path d="M923 179L975 153V163L923 189Z" fill="#4ABB96"/></g>
+    <g fill="#85D3B2" stroke="#047857" stroke-width="0.6"><path d="M841 144L856 137L877 143L862 151Z"/><path d="M869 152L884 145L905 151L890 159Z"/><path d="M897 160L912 153L933 159L918 167Z"/></g>
+    <path d="M872 135L887 128L908 134L893 142Z" fill="#0891B2" stroke="#0E7490" stroke-width="0.7"/>
+    <rect x="810" y="212" width="178" height="26" rx="7" fill="#D1FAE5" stroke="#059669"/>
+    <text x="899" y="229" text-anchor="middle" font-size="11" font-weight="700" fill="#047857" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">diff +18 · 1.4s</text>
+  </g>
+  <g opacity="0.78">
+    <text x="1060" y="118" text-anchor="middle" font-size="13" font-weight="600" fill="#315F4C">trial-c</text>
+    <g stroke="#5EAB91" stroke-linejoin="round"><path d="M990 160L1042 134L1152 165L1100 191Z" fill="url(#glass)"/><path d="M990 160L1100 191V201L990 170Z" fill="#B6DFCE"/><path d="M1100 191L1152 165V175L1100 201Z" fill="#9BD0BA"/></g>
+    <g fill="#A2D4BE" stroke="#568F75" stroke-width="0.6"><path d="M1018 156L1033 149L1054 155L1039 163Z"/><path d="M1046 164L1061 157L1082 163L1067 171Z"/><path d="M1074 172L1089 165L1110 171L1095 179Z"/></g>
+    <path d="M1049 147L1064 140L1085 146L1070 154Z" fill="#0891B2"/>
+    <rect x="1000" y="212" width="165" height="26" rx="7" fill="#F3FBF7" stroke="#ABCDBD"/>
+    <text x="1082" y="229" text-anchor="middle" font-size="11" fill="#315F4C" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">diff +95 · 2.3s</text>
+  </g>
+  <path d="M970 176H983Q994 176 994 188V251Q994 260 1005 260H1021Q1032 260 1032 271V287" fill="none" stroke="#059669" stroke-width="4" stroke-linecap="round"/>
+  <path d="M1025 282L1032 291L1039 282" fill="none" stroke="#059669" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M1017 299L1032 293L1047 299V312Q1047 323 1032 330Q1017 323 1017 312Z" fill="#D1FAE5" stroke="#059669" stroke-width="1.5"/>
+  <path d="M1025 310L1030 315L1039 305" fill="none" stroke="#047857" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="641" y="364" font-size="12" fill="#315F4C">Host workspace</text>
+  <text x="892" y="364" font-size="12" fill="#047857" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">apply (3-way checked)</text>
+</svg>

@@ -1,42 +1,42 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg">
-  <img alt="forkbox logo" src="assets/logo-dark.svg" width="64" height="64">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/hero-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/hero-light.svg">
+  <img src="assets/hero-light.svg" alt="forkbox: fork fast, race ideas, merge what passes. Three copy-on-write trials share a host workspace; the winner returns through a checked apply." width="100%">
 </picture>
-
-# forkbox
-
-**Local copy-on-write workspace sandbox and parallel trial runner that lets AI coding agents test risky edits without touching your live checkout.**
-
-[![Go 1.21+](https://img.shields.io/badge/Go-1.21%2B-00ADD8?style=flat-square&labelColor=18181b&logo=go)](go.mod)
-[![Zero Dependencies](https://img.shields.io/badge/Binary-Single%20Static%20(CGO%3D0)-22c55e?style=flat-square&labelColor=18181b)](#installation)
-[![MCP Server](https://img.shields.io/badge/MCP-Single%20Tool%20%2B%20Resources-38bdf8?style=flat-square&labelColor=18181b)](#mcp-integration)
-[![License: MIT](https://img.shields.io/badge/License-MIT-34d399?style=flat-square&labelColor=18181b)](LICENSE)
-
-[Features](#features) · [Installation](#installation) · [Quick Start](#quick-start) · [Commands](#commands) · [MCP Integration](#mcp-integration) · [Configuration](#configuration) · [Development](#development)
 
 **English** · [简体中文](README.zh-CN.md)
 
+[Features](#features) · [Installation](#installation) · [Quick Start](#quick-start) · [Arena](#arena) · [Commands](#commands) · [MCP](#mcp-integration) · [Configuration](#configuration) · [Security](#security--trust-boundaries) · [Development](#development)
+
 </div>
 
-`forkbox` creates disposable workspace forks of a local project directory, runs agent commands or tests in isolation, computes a clean unified diff, and applies verified changes back to the host directory atomically. Failed trials drop cleanly with zero residue on your working tree.
+# forkbox
+
+**Disposable copy-on-write workspaces for AI coding agents. Try edits in parallel, compare verified results, and bring the chosen patch back to your checkout.**
+
+Fork a local project, run commands in a separate workspace, then inspect an ignore-aware unified diff. Your checkout stays unchanged until you explicitly run `apply`; discard a trial with `drop`.
 
 ## Features
 
-- **Fast copy-on-write cloning**: Uses Linux `FICLONE` reflinks on Btrfs and XFS to clone workspaces without duplicating unchanged data blocks, and falls back automatically to a portable snapshot driver on other filesystems.
-- **Adaptive Linux containment**: Runs commands inside `bubblewrap` (`bwrap`) namespaces (read-only root, private `/tmp`, isolated PID, IPC, and network namespaces) when available, falls back to Linux Landlock LSM with optional memory and CPU limits on AppArmor-restricted hosts, and uses a guarded subprocess with process-group reaping on other platforms.
-- **Secret and credential isolation**: Omits `.env*`, private keys, and `.secrets/` directories from cloned sandboxes by default, scrubs sensitive environment variables, and masks the live host repository and user credential directories (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.docker`, `~/.kube`) inside `bwrap`.
-- **Three-way conflict-checked apply**: Captures a base manifest at fork time so `forkbox diff` ignores build artifacts and `.gitignore` noise, while `forkbox apply` aborts with exit code `3` if host files changed since the fork.
-- **Parallel trial arena**: `forkbox race` runs multiple candidate commands concurrently in sibling sandboxes, evaluates a shared `--verify` command, ranks passing candidates by minimal diff size and duration, and optionally drops losing sandboxes.
-- **Single-tool MCP server**: Exposes all sandbox actions through one `forkbox(action=...)` MCP tool and two native MCP resources (`forkbox://doctor`, `forkbox://sandboxes`), with `--allow-root` directory confinement.
+| | |
+| :--- | :--- |
+| **Fork without copying unchanged blocks**<br>Linux `FICLONE` reflinks on Btrfs and XFS share file data. Other filesystems use the portable snapshot fallback. | **Isolation that adapts to your host**<br>Use `bwrap` namespaces on Linux, Landlock with optional memory and CPU limits when namespaces are unavailable, or a guarded subprocess on other hosts. |
+| **Keep credentials out of the clone**<br>Default exclusions cover `.env` files, private keys, and `.secrets/`; sensitive environment variables are scrubbed. The `bwrap` tier also hides the live checkout and user credential directories. | **Check before applying**<br>A base manifest filters build artifacts and `.gitignore` noise from diffs. Apply checks changed host files against the base and exits `3` on conflict, before writing any changes. |
+| **Race candidate patches**<br>Run sibling sandboxes concurrently with a shared `--verify` command. Passing candidates rank by fewer changed lines, then shorter duration; optionally drop losers. | **One MCP tool, every sandbox action**<br>Use `forkbox(action=...)` plus `forkbox://doctor` and `forkbox://sandboxes` resources. Scope workspace access with `--allow-root`. |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/arena-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/arena-light.svg">
+  <img src="assets/arena-light.svg" alt="Arena workflow: clone a base with secrets excluded, verify three parallel candidates, select the best score, then explicitly apply with a three-way conflict check. Scores are illustrative." width="100%">
+</picture>
 
 ## Installation
 
 ### Go Install
 
-Requires Go 1.21 or newer (no C compiler or third-party dependencies):
+Requires Go 1.21 or newer. The static binary needs no C compiler or third-party Go dependencies:
 
 ```bash
 CGO_ENABLED=0 go install github.com/dorokuma/forkbox/cmd/forkbox@latest
@@ -50,6 +50,8 @@ cd forkbox
 make build
 # Output: ./dist/forkbox
 ```
+
+For Linux namespace isolation, install `bubblewrap` (`bwrap`) and enable user namespaces. Run `forkbox doctor` to see available storage and isolation tiers; reflinks require filesystem support.
 
 ## Quick Start
 
@@ -71,9 +73,9 @@ forkbox apply trial-1
 forkbox drop trial-1
 ```
 
-### Parallel Trial Arena (`forkbox race`)
+## Arena
 
-Run several candidate patches concurrently against one verification gate:
+Run several candidate patches against the same verification command:
 
 ```bash
 forkbox race \
@@ -84,22 +86,24 @@ forkbox race \
   --drop-losers
 ```
 
+`minimal` passes with fewer changed lines than `verbose`; `broken` fails verification. Race reports the winning sandbox ID but does not apply it. Inspect it with `forkbox diff <winner-id>`, then run `forkbox apply <winner-id>` when you are ready. Diagram scores illustrate the ranking, not benchmark results.
+
 ## Commands
 
-| Command | Purpose |
-| :--- | :--- |
-| `forkbox doctor` | Probe host reflink support, `bwrap` usability, and Linux Landlock ABI |
-| `forkbox fork` | Create a workspace fork (`--cwd`, `--name`, `--driver`, `--net`, `--ttl`) |
-| `forkbox exec <id> -- <cmd...>` | Execute a command inside the sandbox (`--tier`, `--net`, `--timeout`, `--allow-env`) |
-| `forkbox list` | List active and expired sandboxes |
-| `forkbox diff <id>` | Emit an ignore-aware unified diff (`--stat` for summary) |
-| `forkbox apply <id>` | Run a three-way host drift check and apply changes atomically (`--dry-run`, `--force`) |
-| `forkbox drop <id>` | Remove a sandbox (`--expired` or `--all` for batch cleanup) |
-| `forkbox race` | Run candidate commands concurrently in sibling sandboxes and rank winners |
-| `forkbox mcp` | Start the stdio MCP server (`--allow-root` to restrict allowed workspace roots) |
-| `forkbox mcp-config` | Print an MCP client configuration snippet |
+| Workflow | Command | Purpose |
+| :--- | :--- | :--- |
+| Diagnose | `forkbox doctor` | Probe reflinks, `bwrap` usability, and Linux Landlock ABI |
+| Create | `forkbox fork` | Fork a workspace (`--cwd`, `--name`, `--driver`, `--net`, `--ttl`) |
+| Run | `forkbox exec <id> -- <cmd...>` | Run inside a sandbox (`--tier`, `--net`, `--timeout`, `--allow-env`) |
+| Compare | `forkbox race` | Verify and rank parallel candidates in sibling sandboxes |
+| Inspect | `forkbox list` | List active and expired sandboxes |
+| Inspect | `forkbox diff <id>` | Show an ignore-aware unified diff (`--stat` for summary) |
+| Finish | `forkbox apply <id>` | Check host drift, then apply (`--dry-run`, `--force`) |
+| Finish | `forkbox drop <id>` | Remove a sandbox (`--expired` or `--all` for batch cleanup) |
+| Connect | `forkbox mcp` | Start the stdio MCP server (`--allow-root` to confine workspaces) |
+| Connect | `forkbox mcp-config` | Print an MCP client configuration snippet |
 
-All commands accept `--json` for machine-readable output and `--state-dir <dir>` to override the sandbox storage location.
+Sandbox commands (`doctor`, `fork`, `exec`, `list`, `diff`, `apply`, `drop`, and `race`) support `--json` for machine-readable output. Use the global `--state-dir <dir>` before the command to override storage, for example `forkbox --state-dir /tmp/forkbox list`. MCP uses its protocol output; `mcp-config` already prints JSON.
 
 ## MCP Integration
 
@@ -109,11 +113,13 @@ Print an MCP client configuration scoped to your workspace root:
 forkbox mcp-config --allow-root /path/to/workspace
 ```
 
-When `--allow-root` is set, the MCP server restricts `fork`, `race`, `list`, `exec`, `diff`, `apply`, `drop`, and `forkbox://sandboxes` strictly to sandboxes rooted under that directory.
+Add the generated `mcpServers` entry to your client's configuration. The server exposes one `forkbox(action=...)` tool and two resources: `forkbox://doctor` and `forkbox://sandboxes`.
+
+With `--allow-root`, `fork`, `race`, `list`, `exec`, `diff`, `apply`, `drop`, and `forkbox://sandboxes` are restricted to sandboxes whose source directories sit under that root.
 
 ## Configuration
 
-Place an optional `.forkbox.toml` file in a repository root to set project defaults (CLI flags override file values):
+Place an optional `.forkbox.toml` in the project root. CLI flags take precedence over the file values used by that command:
 
 ```toml
 [sandbox]
@@ -129,20 +135,23 @@ max_cpu_sec = 300      # applied in landlock tier
 verify = "make check"
 ```
 
+Fork uses `driver`, `net`, `ttl`, and `mask_secrets`. Race uses `driver`, `net`, `allow_env`, resource limits, and `verify`, and always excludes secrets. For `exec`, set environment exceptions and limits explicitly with `--allow-env CI,GOFLAGS`, `--max-mem-mb`, and `--max-cpu-sec`.
+
 ## Security & Trust Boundaries
 
-- **Local developer containment, not a multi-tenant VM**: `forkbox` protects your live checkout and host credentials during local agent iteration. For untrusted multi-tenant code execution, use a hardware-virtualized MicroVM runtime.
-- **Symlink and path checks**: `forkbox fork` refuses `/` and never dereferences symlinks when cloning; `forkbox apply` rejects intermediate symlink parents, absolute symlinks, and relative symlinks escaping the host workspace.
-- **Platform parity**: Linux supports `bwrap` namespaces, Landlock LSM (`--tier=landlock`), `FICLONE` reflinks, and process-group `PR_SET_PDEATHSIG` reaping. macOS and other platforms use the portable snapshot driver and guarded subprocess execution.
+- **Local containment, not a multi-tenant VM.** Use a hardware-virtualized MicroVM for untrusted multi-tenant execution. A successful test is not a security review of the patch.
+- **Credentials depend on the isolation tier.** Default clones omit secret files and commands scrub sensitive environment variables unless explicitly allowed. `bwrap` additionally hides the live checkout and known user credential locations, including SSH, cloud, GitHub, Docker, and Kubernetes credentials, while still exposing the host root read-only. Landlock restricts writes but permits host reads; guarded execution adds no filesystem boundary. No tier guarantees that every host secret is unreachable.
+- **Paths and conflicts are checked.** Fork refuses `/` and does not dereference symlinks during cloning. Apply rejects symlink parents, absolute symlinks, and relative symlinks that escape the workspace. Host drift returns exit `3` without partial writes from that conflict; `--force` bypasses the drift check. Use `--dry-run` to inspect first.
+- **Platform support differs.** Linux supports `bwrap`, Landlock (`--tier=landlock`), `FICLONE`, and process-group reaping with `PR_SET_PDEATHSIG`. macOS and other platforms use portable snapshots and guarded subprocesses. Network isolation (`loopback` or `none`) is enforced by the namespace tier, not the fallbacks.
 
 ## Development
 
 ```bash
-make check   # gofmt, go vet, CGO_ENABLED=0 build, go test -race, staticcheck
+make check   # gofmt, go vet, CGO_ENABLED=0 build, go test -race; staticcheck if installed
 make build   # build static binary at ./dist/forkbox
 ```
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for architecture details and [CHANGELOG.md](CHANGELOG.md) for release notes.
+See [Architecture](docs/ARCHITECTURE.md) for design details and [Changelog](CHANGELOG.md) for release notes.
 
 ## License
 
