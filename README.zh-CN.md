@@ -14,20 +14,22 @@
 
 </div>
 
-从本地项目创建临时分支，在独立工作区里执行命令，再查看过滤构建噪声的统一 diff。原项目只在你明确执行 `apply` 后才会改变；不想保留的尝试用 `drop` 清理。
+从本地项目创建临时分支，在独立工作区里执行命令，再查看过滤构建噪声的统一 diff。通过 `forkbox` 的正常沙箱工作流，沙箱改动只有在你显式执行 `apply` 时才会合并回工作区（非 `bwrap` 隔离层下的命令仍可能直接写入宿主路径，详见[安全与权限边界](#安全与权限边界)）；不想保留的尝试用 `drop` 清理。
 
 ## 核心功能
 
 | 特性 | 作用 |
 | :--- | :--- |
-| **共享数据，不重复复制**<br>在 Linux Btrfs 与 XFS 上，`FICLONE` reflink 共享未改动的数据块。其他文件系统自动使用通用快照驱动。 | **按宿主能力选择隔离方式**<br>Linux 优先使用 `bwrap` 命名空间，不可用时改用 Landlock，支持内存与 CPU 限额。其他环境使用受限子进程。 |
-| **凭据不进入克隆副本**<br>默认排除 `.env` 文件、私钥与 `.secrets/`，并清除敏感环境变量。`bwrap` 隔离层还会隐藏原项目与用户凭据目录。 | **先检查，再应用改动**<br>基准清单让 diff 忽略构建产物与 `.gitignore` 噪声。Apply 对比宿主文件与基准；发现冲突就返回退出码 `3`，不写入改动。 |
+| **共享数据，不重复复制**<br>每个文件优先尝试 Linux `FICLONE` reflink（例如 Btrfs 与 XFS），不支持时回退普通文件复制。 | **按宿主能力选择隔离方式**<br>隔离层回退顺序为 `bwrap` → Linux Landlock（内核支持时）→ guarded 受限子进程（`guarded` 无文件系统写边界）；Landlock 支持可选的内存与 CPU 限额。 |
+| **凭据不进入克隆副本**<br>默认排除 `.env` 文件、私钥与 `.secrets/`，并清除敏感环境变量。`bwrap` 隔离层还会隐藏原项目与用户凭据目录。 | **先检查，再应用改动**<br>基准清单让 diff 忽略构建产物与 `.gitignore` 噪声。Apply 拒绝符号链接父目录，并拦截目标为绝对路径或逃逸工作区的新增、修改符号链接。宿主漂移会在写入前返回退出码 `3`；`--force` 只跳过宿主漂移检查，绝不跳过路径或符号链接安全检查。 |
 | **让候选方案并行赛跑**<br>多个独立沙箱共用 `--verify` 验证命令。通过的方案按改动行数、耗时排序，可自动清理落选沙箱。 | **一个 MCP 工具覆盖全部操作**<br>提供 `forkbox(action=...)` 工具，以及 `forkbox://doctor`、`forkbox://sandboxes` 资源。用 `--allow-root` 限定工作区范围。 |
+
+`diff` 与 `apply` 固定忽略 `.git`、`node_modules`、`target`、`.venv` 等常见目录，且只读取根目录 `.gitignore` 做简化匹配（不支持 `!` 反选与 `**`）；这些被忽略路径中的改动不会被带回原工作区。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/arena-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/arena-light.svg">
-  <img src="assets/arena-light.svg" alt="竞技场流程：排除敏感文件后克隆基准，并行验证三个候选方案，选出最优结果，再明确执行带三方冲突检查的 apply。图中成绩仅为示意。" width="100%">
+  <img src="assets/arena-light.svg" alt="竞技场流程：排除敏感文件后克隆基准，在 --verify 下并行运行候选方案，并报告排名后的胜出者 ID。用 forkbox diff 查看胜出者，再显式执行带三方冲突检查的 apply。图中成绩仅为示意。" width="100%">
 </picture>
 
 ## 安装
@@ -135,11 +137,13 @@ verify = "make check"
 
 Fork 使用 `driver`、`net`、`ttl` 与 `mask_secrets`。Race 使用 `driver`、`net`、`allow_env`、资源限额与 `verify`，并始终排除敏感文件。运行 `exec` 时，环境变量例外与限额需明确传入 `--allow-env CI,GOFLAGS`、`--max-mem-mb` 和 `--max-cpu-sec`。
 
+`.forkbox.toml` 中的 `tier` 和 `timeout` 目前不会生效：没有 CLI 子命令读取它们，`exec` 与 `race` 需通过命令行 `--tier` 和 `--timeout` 传入。`allow_env`、`max_mem_mb`、`max_cpu_sec` 虽写在 `[sandbox]` 段下，但仅 `race` 从配置文件读取；`exec` 需用对应命令行参数显式传入。
+
 ## 安全与权限边界
 
 - **面向本地开发，不是多租户虚拟机。** 运行不可信的多租户代码应使用硬件虚拟化 MicroVM。测试通过不代表改动已经过安全审查。
 - **凭据保护取决于隔离层。** 默认克隆排除敏感文件，命令会清除敏感环境变量，除非明确允许。`bwrap` 还会隐藏原项目与已知的用户凭据位置，包括 SSH、云服务、GitHub、Docker 和 Kubernetes 凭据，但宿主根目录仍以只读方式可见。Landlock 限制写入，却允许读取宿主文件；受限子进程不增加文件系统边界。任何隔离层都不能保证所有宿主凭据不可读。
-- **检查路径与并发冲突。** Fork 拒绝 `/`，克隆时不解引用符号链接。Apply 拒绝符号链接父目录、绝对符号链接与逃逸工作区的相对符号链接。宿主文件冲突会返回退出码 `3`，不会因此写入部分改动；`--force` 会绕过冲突检查。建议先用 `--dry-run` 查看。
+- **检查路径与并发冲突。** Fork 拒绝 `/`，克隆时不解引用符号链接。Apply 拒绝符号链接父目录，并拦截目标为绝对路径或逃逸工作区的新增、修改符号链接；`--force` 只跳过宿主漂移检查，绝不跳过路径或符号链接安全检查。宿主文件冲突会返回退出码 `3`，不会因此写入部分改动。建议先用 `--dry-run` 查看。
 - **各平台能力不同。** Linux 支持 `bwrap`、Landlock（`--tier=landlock`）、`FICLONE`，以及配合 `PR_SET_PDEATHSIG` 的进程组回收。macOS 与其他平台使用通用快照和受限子进程。网络隔离（`loopback` 或 `none`）仅由命名空间隔离层执行，回退方式不提供该保证。
 
 ## 本地开发

@@ -14,20 +14,22 @@
 
 </div>
 
-Fork a local project, run commands in a separate workspace, then inspect an ignore-aware unified diff. Your checkout stays unchanged until you explicitly run `apply`; discard a trial with `drop`.
+Fork a local project, run commands in a separate workspace, then inspect an ignore-aware unified diff. In the normal `forkbox` sandbox workflow, sandbox edits merge back into your checkout only when you explicitly run `apply` (commands under non-`bwrap` tiers can still write directly to host paths; see [Security](#security--trust-boundaries)). Discard a trial with `drop`.
 
 ## Features
 
 | Capability | What you get |
 | :--- | :--- |
-| **Fork without copying unchanged blocks**<br>Linux `FICLONE` reflinks on Btrfs and XFS share file data. Other filesystems use the portable snapshot fallback. | **Isolation that adapts to your host**<br>Use `bwrap` namespaces on Linux, Landlock with optional memory and CPU limits when namespaces are unavailable, or a guarded subprocess on other hosts. |
-| **Keep credentials out of the clone**<br>Default exclusions cover `.env` files, private keys, and `.secrets/`; sensitive environment variables are scrubbed. The `bwrap` tier also hides the live checkout and user credential directories. | **Check before applying**<br>A base manifest filters build artifacts and `.gitignore` noise from diffs. Apply checks changed host files against the base and exits `3` on conflict, before writing any changes. |
+| **Fork without copying unchanged blocks**<br>Each file tries a Linux `FICLONE` reflink first (for example on Btrfs and XFS), then falls back to a regular file copy when reflinks are unsupported. | **Isolation that adapts to your host**<br>The fallback order is `bwrap` → Linux Landlock when the kernel supports it → guarded subprocess (`guarded` has no filesystem write boundary). Landlock adds optional memory and CPU limits. |
+| **Keep credentials out of the clone**<br>Default exclusions cover `.env` files, private keys, and `.secrets/`; sensitive environment variables are scrubbed. The `bwrap` tier also hides the live checkout and user credential directories. | **Check before applying**<br>A base manifest filters build artifacts and `.gitignore` noise from diffs. Apply rejects symlink parent directories and blocks new or updated symlinks whose targets are absolute or escape the workspace. Host drift exits `3` before any changes; `--force` skips only the host drift check, never path or symlink safety checks. |
 | **Race candidate patches**<br>Run sibling sandboxes concurrently with a shared `--verify` command. Passing candidates rank by fewer changed lines, then shorter duration; optionally drop losers. | **One MCP tool, every sandbox action**<br>Use `forkbox(action=...)` plus `forkbox://doctor` and `forkbox://sandboxes` resources. Scope workspace access with `--allow-root`. |
+
+`diff` and `apply` always ignore common directories such as `.git`, `node_modules`, `target`, and `.venv`, and read only the root `.gitignore` with simplified matching (no `!` negation or `**`). Changes in ignored paths are not carried back to your checkout.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/arena-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="assets/arena-light.svg">
-  <img src="assets/arena-light.svg" alt="Arena workflow: clone a base with secrets excluded, verify three parallel candidates, select the best score, then explicitly apply with a three-way conflict check. Scores are illustrative." width="100%">
+  <img src="assets/arena-light.svg" alt="Arena workflow: clone a base with secrets excluded, run candidates in parallel under --verify, and report a ranked winner ID. Inspect the winner with forkbox diff and run apply explicitly with a three-way conflict check. Scores are illustrative." width="100%">
 </picture>
 
 ## Installation
@@ -135,11 +137,13 @@ verify = "make check"
 
 Fork uses `driver`, `net`, `ttl`, and `mask_secrets`. Race uses `driver`, `net`, `allow_env`, resource limits, and `verify`, and always excludes secrets. For `exec`, set environment exceptions and limits explicitly with `--allow-env CI,GOFLAGS`, `--max-mem-mb`, and `--max-cpu-sec`.
 
+`tier` and `timeout` in `.forkbox.toml` currently have no effect: no CLI subcommand reads them, so `exec` and `race` need `--tier` and `--timeout` on the command line. Although listed under `[sandbox]`, `allow_env`, `max_mem_mb`, and `max_cpu_sec` are read from the file only by `race`; `exec` requires the corresponding command-line flags.
+
 ## Security & Trust Boundaries
 
 - **Local containment, not a multi-tenant VM.** Use a hardware-virtualized MicroVM for untrusted multi-tenant execution. A successful test is not a security review of the patch.
 - **Credentials depend on the isolation tier.** Default clones omit secret files and commands scrub sensitive environment variables unless explicitly allowed. `bwrap` additionally hides the live checkout and known user credential locations, including SSH, cloud, GitHub, Docker, and Kubernetes credentials, while still exposing the host root read-only. Landlock restricts writes but permits host reads; guarded execution adds no filesystem boundary. No tier guarantees that every host secret is unreachable.
-- **Paths and conflicts are checked.** Fork refuses `/` and does not dereference symlinks during cloning. Apply rejects symlink parents, absolute symlinks, and relative symlinks that escape the workspace. Host drift returns exit `3` without partial writes from that conflict; `--force` bypasses the drift check. Use `--dry-run` to inspect first.
+- **Paths and conflicts are checked.** Fork refuses `/` and does not dereference symlinks during cloning. Apply rejects symlink parent directories and blocks new or updated symlinks whose targets are absolute or escape the workspace; `--force` skips only the host drift check, never path or symlink safety checks. Host drift returns exit `3` without partial writes from that conflict. Use `--dry-run` to inspect first.
 - **Platform support differs.** Linux supports `bwrap`, Landlock (`--tier=landlock`), `FICLONE`, and process-group reaping with `PR_SET_PDEATHSIG`. macOS and other platforms use portable snapshots and guarded subprocesses. Network isolation (`loopback` or `none`) is enforced by the namespace tier, not the fallbacks.
 
 ## Development

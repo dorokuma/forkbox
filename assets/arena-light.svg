@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="title desc" font-family="Inter, -apple-system, 'Segoe UI', 'Liberation Sans', 'Noto Sans', sans-serif">
   <title id="title">forkbox race: from a base snapshot through a parallel arena to a checked apply</title>
-  <desc id="desc">The base manifest and CoW clone feed three candidates. Each crosses a verify checkpoint. Only the best score is recommended for an explicit apply with a three-way check, exit 3 on conflict, and no partial writes. Scores are illustrative.</desc>
+  <desc id="desc">The base manifest and CoW clone feed three candidates. Each crosses a verify checkpoint. race ranks candidates by Passed, VerifyOK, ExecOK, fewer changed lines, shorter duration, then label, and reports a winner ID without applying it. Inspect the winner with forkbox diff, then run apply explicitly with a three-way check, exit 3 on conflict, and no partial writes. Scores are illustrative.</desc>
   <defs>
     <linearGradient id="bg" x2="1" y2="1"><stop stop-color="#F7FCFA"/><stop offset="0.5" stop-color="#F0FAF6"/><stop offset="1" stop-color="#EBF8F3"/></linearGradient>
     <linearGradient id="card" x2="1" y2="1"><stop stop-color="#FFFFFF"/><stop offset="1" stop-color="#E9F7F0"/></linearGradient>
@@ -76,7 +76,7 @@
       <text x="796" y="166" fill="#4B6B60">Discard</text>
       <rect x="772" y="189" width="106" height="21" rx="6" fill="#D1FAE5" stroke="#059669"/>
       <path d="M780 199L784 203L792 194" fill="none" stroke="#047857" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
-      <text x="799" y="203" fill="#047857" font-weight="700">Best score</text>
+      <text x="799" y="203" fill="#047857" font-weight="700">Winner ID</text>
       <rect x="772" y="226" width="82" height="21" rx="6" fill="#F1F9F4" stroke="#B2D2C1"/>
       <circle cx="785" cy="236.5" r="4" fill="none" stroke="#5B8976" stroke-width="1.3"/>
       <text x="796" y="240" fill="#4B6B60">Discard</text>
@@ -86,12 +86,12 @@
   <g fill="none" stroke-linecap="round" stroke-linejoin="round">
     <path d="M960 166L977 158L994 166V182Q994 196 977 205Q960 196 960 182Z" fill="#D8F4E5" stroke="#059669" stroke-width="1.8"/>
     <path d="M968 179L975 186L987 172" stroke="#047857" stroke-width="2.5"/>
-    <path d="M1012 159H1084M1012 192H1114M1012 225H1105" stroke="#8ABEA3" stroke-width="1.5"/>
+    <path d="M1012 159H1140M1012 192H1095M1012 225H1125" stroke="#8ABEA3" stroke-width="1.5"/>
   </g>
   <g font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace" font-size="11">
-    <text x="1021" y="170" fill="#0B2B22">3-way check</text>
-    <text x="1021" y="203" fill="#0B2B22">Conflict → exit 3</text>
-    <text x="1021" y="236" fill="#0B2B22">No partial writes</text>
+    <text x="1021" y="170" fill="#0B2B22">diff winner → apply</text>
+    <text x="1021" y="203" fill="#0B2B22">3-way check</text>
+    <text x="1021" y="236" fill="#0B2B22">Conflict → exit 3</text>
   </g>
   <text x="38" y="291" font-size="9" fill="#4B6B60" font-family="'JetBrains Mono', 'JetBrainsMono Nerd Font', 'Liberation Mono', monospace">Scores are illustrative. forkbox race ranks candidates; it never applies a winner.</text>
 </svg>
