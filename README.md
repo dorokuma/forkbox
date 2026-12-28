@@ -6,21 +6,19 @@
   <img src="assets/hero-light.svg" alt="forkbox: fork fast, race ideas, merge what passes. Three copy-on-write trials share a host workspace; the winner returns through a checked apply." width="100%">
 </picture>
 
+<p align="center"><strong>Disposable copy-on-write workspaces for AI coding agents. Try edits in parallel, compare verified results, and bring the chosen patch back to your checkout.</strong></p>
+
 **English** · [简体中文](README.zh-CN.md)
 
 [Features](#features) · [Installation](#installation) · [Quick Start](#quick-start) · [Arena](#arena) · [Commands](#commands) · [MCP](#mcp-integration) · [Configuration](#configuration) · [Security](#security--trust-boundaries) · [Development](#development)
 
 </div>
 
-# forkbox
-
-**Disposable copy-on-write workspaces for AI coding agents. Try edits in parallel, compare verified results, and bring the chosen patch back to your checkout.**
-
 Fork a local project, run commands in a separate workspace, then inspect an ignore-aware unified diff. Your checkout stays unchanged until you explicitly run `apply`; discard a trial with `drop`.
 
 ## Features
 
-| | |
+| Capability | What you get |
 | :--- | :--- |
 | **Fork without copying unchanged blocks**<br>Linux `FICLONE` reflinks on Btrfs and XFS share file data. Other filesystems use the portable snapshot fallback. | **Isolation that adapts to your host**<br>Use `bwrap` namespaces on Linux, Landlock with optional memory and CPU limits when namespaces are unavailable, or a guarded subprocess on other hosts. |
 | **Keep credentials out of the clone**<br>Default exclusions cover `.env` files, private keys, and `.secrets/`; sensitive environment variables are scrubbed. The `bwrap` tier also hides the live checkout and user credential directories. | **Check before applying**<br>A base manifest filters build artifacts and `.gitignore` noise from diffs. Apply checks changed host files against the base and exits `3` on conflict, before writing any changes. |
