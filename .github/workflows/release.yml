@@ -1,0 +1,47 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: true
+
+      - name: Run verification suite
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@2026.1
+          make check
+
+      - name: Cross-build zero-CGO static binaries
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p dist/release
+          VERSION="${GITHUB_REF_NAME#v}"
+          for target in linux/amd64 linux/arm64 darwin/arm64 darwin/amd64 windows/amd64; do
+            OS="${target%/*}"
+            ARCH="${target#*/}"
+            EXT=""
+            [ "$OS" = "windows" ] && EXT=".exe"
+            OUT="dist/release/forkbox_${VERSION}_${OS}_${ARCH}${EXT}"
+            GOOS="$OS" GOARCH="$ARCH" go build -trimpath -ldflags="-s -w" -o "$OUT" ./cmd/forkbox
+          done
+          (cd dist/release && sha256sum * > SHA256SUMS)
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/release/*
