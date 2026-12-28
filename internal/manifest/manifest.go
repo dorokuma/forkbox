@@ -58,7 +58,6 @@ var defaultIgnoreDirs = map[string]bool{
 	".next":         true,
 	".nuxt":         true,
 	".turbo":        true,
-	"dist":          true,
 }
 
 // IsSecretPath reports whether relSlash matches a default sensitive credential path.
@@ -102,7 +101,7 @@ func Capture(rootDir string, maskSecrets bool) (*Manifest, error) {
 		Entries:        make(map[string]Entry),
 	}
 
-	err := walkTracked(rootDir, ignorePatterns, maskSecrets, m.MaskedPaths, func(relSlash string, e Entry) error {
+	err := walkTracked(rootDir, ignorePatterns, maskSecrets, m.MaskedPaths, nil, func(relSlash string, e Entry) error {
 		m.Entries[relSlash] = e
 		return nil
 	})
@@ -141,7 +140,22 @@ func Load(filePath string) (*Manifest, error) {
 	return &m, nil
 }
 
-func walkTracked(rootDir string, ignorePatterns []string, maskSecrets bool, masked map[string]bool, visit func(relSlash string, e Entry) error) error {
+func isMaskedPath(relSlash string, masked map[string]bool) bool {
+	if len(masked) == 0 {
+		return false
+	}
+	if masked[relSlash] {
+		return true
+	}
+	for p := range masked {
+		if strings.HasPrefix(relSlash, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func walkTracked(rootDir string, ignorePatterns []string, maskSecrets bool, masked map[string]bool, baseEntries map[string]Entry, visit func(relSlash string, e Entry) error) error {
 	rootClean := filepath.Clean(rootDir)
 	return filepath.WalkDir(rootClean, func(fullPath string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
@@ -178,7 +192,7 @@ func walkTracked(rootDir string, ignorePatterns []string, maskSecrets bool, mask
 			}
 			return nil
 		}
-		if masked != nil && masked[relSlash] {
+		if isMaskedPath(relSlash, masked) {
 			return nil
 		}
 
@@ -202,9 +216,17 @@ func walkTracked(rootDir string, ignorePatterns []string, maskSecrets bool, mask
 		if err != nil {
 			return err
 		}
-		sum, err := hashFileSHA256(fullPath)
-		if err != nil {
-			return err
+		sum := ""
+		if baseEntries != nil {
+			if prev, ok := baseEntries[relSlash]; ok && prev.Kind == KindFile && prev.Size == info.Size() && prev.ModTimeUnixNano == info.ModTime().UnixNano() {
+				sum = prev.SHA256
+			}
+		}
+		if sum == "" {
+			sum, err = hashFileSHA256(fullPath)
+			if err != nil {
+				return err
+			}
 		}
 		return visit(relSlash, Entry{
 			Path:            relSlash,
@@ -351,7 +373,7 @@ func ComputeDiff(base *Manifest, workDir string) (*DiffReport, error) {
 		return nil, errors.New("nil base manifest")
 	}
 	current := make(map[string]Entry)
-	err := walkTracked(workDir, base.IgnorePatterns, false, base.MaskedPaths, func(relSlash string, e Entry) error {
+	err := walkTracked(workDir, base.IgnorePatterns, false, base.MaskedPaths, base.Entries, func(relSlash string, e Entry) error {
 		current[relSlash] = e
 		return nil
 	})
@@ -374,7 +396,7 @@ func ComputeDiff(base *Manifest, workDir string) (*DiffReport, error) {
 
 	rep := &DiffReport{Changes: []FileChange{}}
 	for _, p := range paths {
-		if base.MaskedPaths[p] {
+		if isMaskedPath(p, base.MaskedPaths) {
 			continue
 		}
 		oldE, hadOld := base.Entries[p]
@@ -509,12 +531,28 @@ func Apply(base *Manifest, workDir, hostDir string, opts ApplyOptions) (*ApplyRe
 
 	hostClean := filepath.Clean(hostDir)
 	for _, fc := range rep.Changes {
-		if base.MaskedPaths[fc.Path] {
+		if isMaskedPath(fc.Path, base.MaskedPaths) {
 			continue
 		}
 		targetPath, err := safeJoin(hostClean, fc.Path)
 		if err != nil {
 			return nil, err
+		}
+		if err := ensureNoSymlinkParents(hostClean, fc.Path); err != nil {
+			return nil, err
+		}
+		if (fc.Kind == ChangeAdded || fc.Kind == ChangeModified) && fc.EntryKind == KindSymlink {
+			srcPath, err := safeJoin(filepath.Clean(workDir), fc.Path)
+			if err != nil {
+				return nil, err
+			}
+			linkTarget, err := os.Readlink(srcPath)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateSymlinkTarget(hostClean, targetPath, linkTarget); err != nil {
+				return nil, err
+			}
 		}
 		if !opts.Force {
 			drifted, err := checkHostDrift(base, fc, targetPath)
@@ -533,49 +571,62 @@ func Apply(base *Manifest, workDir, hostDir string, opts ApplyOptions) (*ApplyRe
 		return res, nil
 	}
 
+	// Pass 1: apply deletions first so file<->directory replacements never collide.
 	for _, fc := range rep.Changes {
-		if base.MaskedPaths[fc.Path] {
+		if isMaskedPath(fc.Path, base.MaskedPaths) || fc.Kind != ChangeDeleted {
 			continue
 		}
 		targetPath, err := safeJoin(hostClean, fc.Path)
 		if err != nil {
 			return nil, err
 		}
+		if err := os.Remove(targetPath); err != nil && !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+
+	// Pass 2: apply additions and modifications atomically.
+	for _, fc := range rep.Changes {
+		if isMaskedPath(fc.Path, base.MaskedPaths) || fc.Kind == ChangeDeleted {
+			continue
+		}
+		targetPath, err := safeJoin(hostClean, fc.Path)
+		if err != nil {
+			return nil, err
+		}
+		if err := ensureNoSymlinkParents(hostClean, fc.Path); err != nil {
+			return nil, err
+		}
 		srcPath, err := safeJoin(filepath.Clean(workDir), fc.Path)
 		if err != nil {
 			return nil, err
 		}
-
-		switch fc.Kind {
-		case ChangeDeleted:
-			if err := os.Remove(targetPath); err != nil && !os.IsNotExist(err) {
+		if fc.EntryKind == KindSymlink {
+			linkTarget, err := os.Readlink(srcPath)
+			if err != nil {
 				return nil, err
 			}
-		case ChangeAdded, ChangeModified:
-			if fc.EntryKind == KindSymlink {
-				linkTarget, err := os.Readlink(srcPath)
-				if err != nil {
-					return nil, err
-				}
-				if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
-					return nil, err
-				}
-				_ = os.Remove(targetPath)
-				if err := os.Symlink(linkTarget, targetPath); err != nil {
-					return nil, err
-				}
-			} else {
-				data, err := os.ReadFile(srcPath)
-				if err != nil {
-					return nil, err
-				}
-				mode := fs.FileMode(fc.Mode)
-				if mode == 0 {
-					mode = 0o644
-				}
-				if err := writeFileAtomic(targetPath, data, mode); err != nil {
-					return nil, err
-				}
+			if err := validateSymlinkTarget(hostClean, targetPath, linkTarget); err != nil {
+				return nil, err
+			}
+			if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
+				return nil, err
+			}
+			_ = os.Remove(targetPath)
+			if err := os.Symlink(linkTarget, targetPath); err != nil {
+				return nil, err
+			}
+		} else {
+			data, err := os.ReadFile(srcPath)
+			if err != nil {
+				return nil, err
+			}
+			mode := fs.FileMode(fc.Mode)
+			if mode == 0 {
+				mode = 0o644
+			}
+			if err := writeFileAtomic(targetPath, data, mode); err != nil {
+				return nil, err
 			}
 		}
 	}
@@ -749,4 +800,35 @@ func unifiedLineDiff(p string, oldLines, newLines []string) (string, int, int) {
 		b.WriteByte('\n')
 	}
 	return b.String(), added, removed
+}
+
+func ensureNoSymlinkParents(hostClean, relSlash string) error {
+	parts := strings.Split(relSlash, "/")
+	cur := hostClean
+	for i := 0; i < len(parts)-1; i++ {
+		cur = filepath.Join(cur, parts[i])
+		info, err := os.Lstat(cur)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("refusing to traverse symlink parent %q during apply", strings.Join(parts[:i+1], "/"))
+		}
+	}
+	return nil
+}
+
+func validateSymlinkTarget(hostClean, targetPath, linkTarget string) error {
+	if filepath.IsAbs(linkTarget) {
+		return fmt.Errorf("refusing to apply absolute symlink %q -> %q", targetPath, linkTarget)
+	}
+	resolved := filepath.Clean(filepath.Join(filepath.Dir(targetPath), linkTarget))
+	prefix := hostClean + string(os.PathSeparator)
+	if resolved != hostClean && !strings.HasPrefix(resolved, prefix) {
+		return fmt.Errorf("refusing to apply symlink escaping workspace: %q -> %q", targetPath, linkTarget)
+	}
+	return nil
 }

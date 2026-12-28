@@ -18,6 +18,7 @@ import (
 
 // ExecOptions configures a sandboxed command execution.
 type ExecOptions struct {
+	SourceDir     string
 	WorkDir       string
 	TmpDir        string
 	NetMode       string // "loopback", "none", "host"
@@ -85,7 +86,7 @@ func Run(ctx context.Context, caps probe.Capabilities, opts ExecOptions) (*ExecR
 	var cmd *exec.Cmd
 	switch tier {
 	case probe.TierNamespace:
-		args := buildBwrapArgs(opts.WorkDir, opts.TmpDir, netMode, opts.Command)
+		args := buildBwrapArgs(opts.SourceDir, opts.WorkDir, opts.TmpDir, netMode, opts.MaskSensitive, opts.Command)
 		cmd = exec.Command(caps.BwrapPath, args...)
 
 	case probe.TierLandlock:
@@ -209,19 +210,44 @@ func resolveTier(caps probe.Capabilities, opts ExecOptions) (probe.ContainmentTi
 	}
 }
 
-func buildBwrapArgs(workDir, tmpDir, netMode string, command []string) []string {
+func buildBwrapArgs(sourceDir, workDir, tmpDir, netMode string, maskSensitive bool, command []string) []string {
 	args := []string{
 		"--ro-bind", "/", "/",
 		"--dev", "/dev",
 		"--proc", "/proc",
 		"--bind", tmpDir, "/tmp",
+	}
+	if maskSensitive {
+		// Hide the live host source directory so sandboxed commands cannot read host .env or live files.
+		if srcClean := filepath.Clean(sourceDir); srcClean != "" && srcClean != "/" && srcClean != "." {
+			if st, err := os.Stat(srcClean); err == nil && st.IsDir() {
+				args = append(args, "--tmpfs", srcClean)
+			}
+		}
+		// Mask sensitive user credential directories and files on the host.
+		if home, err := os.UserHomeDir(); err == nil && home != "" && home != "/" {
+			for _, relDir := range []string{".ssh", ".aws", ".gnupg", ".docker", ".kube", filepath.Join(".config", "gh")} {
+				target := filepath.Join(home, relDir)
+				if st, err := os.Stat(target); err == nil && st.IsDir() {
+					args = append(args, "--tmpfs", target)
+				}
+			}
+			for _, relFile := range []string{".netrc", ".git-credentials"} {
+				target := filepath.Join(home, relFile)
+				if st, err := os.Stat(target); err == nil && st.Mode().IsRegular() {
+					args = append(args, "--ro-bind", "/dev/null", target)
+				}
+			}
+		}
+	}
+	args = append(args,
 		"--bind", workDir, workDir,
 		"--bind", tmpDir, tmpDir,
 		"--chdir", workDir,
 		"--unshare-pid",
 		"--unshare-ipc",
 		"--die-with-parent",
-	}
+	)
 	if netMode == "none" || netMode == "loopback" {
 		args = append(args, "--unshare-net")
 	}

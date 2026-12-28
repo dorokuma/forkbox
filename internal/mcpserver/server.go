@@ -211,7 +211,7 @@ func handleRequest(ctx context.Context, mgr *sandbox.Manager, allowRoot string, 
 				},
 			}
 		case "forkbox://sandboxes":
-			recs, err := mgr.List()
+			recs, err := listAllowedSandboxes(mgr, allowRoot)
 			if err != nil {
 				return rpcResponse{JSONRPC: "2.0", ID: req.ID, Error: &rpcError{Code: -32603, Message: err.Error()}}
 			}
@@ -273,7 +273,7 @@ func dispatchTool(ctx context.Context, mgr *sandbox.Manager, allowRoot string, a
 		return marshalResult(mgr.Doctor()), false
 
 	case "list":
-		recs, err := mgr.List()
+		recs, err := listAllowedSandboxes(mgr, allowRoot)
 		if err != nil {
 			return "error: " + err.Error(), true
 		}
@@ -302,6 +302,9 @@ func dispatchTool(ctx context.Context, mgr *sandbox.Manager, allowRoot string, a
 		if id == "" || len(cmd) == 0 {
 			return "error: exec requires id and command", true
 		}
+		if err := validateAllowedSandboxID(mgr, id, allowRoot); err != nil {
+			return "error: " + err.Error(), true
+		}
 		timeout := 5 * time.Minute
 		if s := intArg(args, "timeout_sec"); s > 0 {
 			timeout = time.Duration(s) * time.Second
@@ -322,6 +325,9 @@ func dispatchTool(ctx context.Context, mgr *sandbox.Manager, allowRoot string, a
 		if id == "" {
 			return "error: diff requires id", true
 		}
+		if err := validateAllowedSandboxID(mgr, id, allowRoot); err != nil {
+			return "error: " + err.Error(), true
+		}
 		rep, err := mgr.Diff(id)
 		if err != nil {
 			return "error: " + err.Error(), true
@@ -332,6 +338,9 @@ func dispatchTool(ctx context.Context, mgr *sandbox.Manager, allowRoot string, a
 		id := strArg(args, "id")
 		if id == "" {
 			return "error: apply requires id", true
+		}
+		if err := validateAllowedSandboxID(mgr, id, allowRoot); err != nil {
+			return "error: " + err.Error(), true
 		}
 		res, err := mgr.Apply(id, manifest.ApplyOptions{
 			DryRun: boolArg(args, "dry_run"),
@@ -348,21 +357,40 @@ func dispatchTool(ctx context.Context, mgr *sandbox.Manager, allowRoot string, a
 	case "drop":
 		switch {
 		case boolArg(args, "all"):
-			dropped, err := mgr.DropAll()
+			recs, err := listAllowedSandboxes(mgr, allowRoot)
 			if err != nil {
 				return "error: " + err.Error(), true
 			}
+			dropped := []string{}
+			for _, rec := range recs {
+				if err := mgr.Drop(rec.ID); err != nil {
+					return "error: " + err.Error(), true
+				}
+				dropped = append(dropped, rec.ID)
+			}
 			return marshalResult(map[string]any{"dropped": dropped}), false
 		case boolArg(args, "expired"):
-			dropped, err := mgr.DropExpired()
+			recs, err := listAllowedSandboxes(mgr, allowRoot)
 			if err != nil {
 				return "error: " + err.Error(), true
+			}
+			dropped := []string{}
+			for _, rec := range recs {
+				if rec.Expired {
+					if err := mgr.Drop(rec.ID); err != nil {
+						return "error: " + err.Error(), true
+					}
+					dropped = append(dropped, rec.ID)
+				}
 			}
 			return marshalResult(map[string]any{"dropped": dropped}), false
 		default:
 			id := strArg(args, "id")
 			if id == "" {
 				return "error: drop requires id, expired=true, or all=true", true
+			}
+			if err := validateAllowedSandboxID(mgr, id, allowRoot); err != nil {
+				return "error: " + err.Error(), true
 			}
 			if err := mgr.Drop(id); err != nil {
 				return "error: " + err.Error(), true
@@ -478,4 +506,32 @@ func strSliceArg(m map[string]any, k string) []string {
 		}
 	}
 	return out
+}
+
+func listAllowedSandboxes(mgr *sandbox.Manager, allowRoot string) ([]*sandbox.Record, error) {
+	all, err := mgr.List()
+	if err != nil {
+		return nil, err
+	}
+	if allowRoot == "" {
+		return all, nil
+	}
+	out := make([]*sandbox.Record, 0, len(all))
+	for _, rec := range all {
+		if validateAllowedSource(rec.SourceDir, allowRoot) == nil {
+			out = append(out, rec)
+		}
+	}
+	return out, nil
+}
+
+func validateAllowedSandboxID(mgr *sandbox.Manager, id, allowRoot string) error {
+	if allowRoot == "" {
+		return nil
+	}
+	rec, err := mgr.Get(id)
+	if err != nil {
+		return err
+	}
+	return validateAllowedSource(rec.SourceDir, allowRoot)
 }

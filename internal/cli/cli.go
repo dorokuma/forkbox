@@ -461,12 +461,7 @@ func cmdRace(ctx context.Context, mgr *sandbox.Manager, args []string, stdout, s
 
 	cands := make([]race.Candidate, 0, len(cmds))
 	for i, raw := range cmds {
-		label := fmt.Sprintf("cand-%d", i+1)
-		cmdStr := raw
-		if eq := strings.IndexByte(raw, '='); eq > 0 && !strings.ContainsAny(raw[:eq], " \t/'\"") {
-			label = raw[:eq]
-			cmdStr = raw[eq+1:]
-		}
+		label, cmdStr := parseRaceCandidate(i, raw)
 		cands = append(cands, race.Candidate{Label: label, Command: cmdStr})
 	}
 
@@ -785,4 +780,26 @@ func writeJSON(stdout, stderr io.Writer, v any) int {
 		return 1
 	}
 	return 0
+}
+
+func parseRaceCandidate(idx int, raw string) (string, string) {
+	defaultLabel := fmt.Sprintf("cand-%d", idx+1)
+	if sep := strings.Index(raw, "::"); sep > 0 && !strings.ContainsAny(raw[:sep], " \t/'\"") {
+		return raw[:sep], raw[sep+2:]
+	}
+	// Support lowercase-only label=cmd while never misparsing ENV_VAR=val shell prefixes.
+	if eq := strings.IndexByte(raw, '='); eq > 0 {
+		prefix := raw[:eq]
+		isLowerLabel := true
+		for _, r := range prefix {
+			if !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-') {
+				isLowerLabel = false
+				break
+			}
+		}
+		if isLowerLabel && prefix[0] >= 'a' && prefix[0] <= 'z' {
+			return prefix, raw[eq+1:]
+		}
+	}
+	return defaultLabel, raw
 }

@@ -117,10 +117,7 @@ func CloneTree(opts CloneOptions) (CloneResult, error) {
 			if err != nil {
 				return err
 			}
-			mode := info.Mode().Perm()
-			if mode&0o700 == 0 {
-				mode |= 0o700
-			}
+			mode := info.Mode().Perm() | 0o700
 			if err := os.MkdirAll(dstPath, mode); err != nil {
 				return err
 			}

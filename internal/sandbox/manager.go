@@ -284,6 +284,7 @@ func (m *Manager) Exec(ctx context.Context, idOrName string, in ExecInput) (*run
 	}
 	caps := m.Doctor()
 	return runtime.Run(ctx, caps, runtime.ExecOptions{
+		SourceDir:     rec.SourceDir,
 		WorkDir:       rec.WorkDir,
 		TmpDir:        rec.TmpDir,
 		NetMode:       string(netMode),
